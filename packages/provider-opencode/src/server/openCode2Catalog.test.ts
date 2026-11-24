@@ -81,6 +81,32 @@ describe("loadOpenCode2Catalog", () => {
     }),
   );
 
+  it.effect("offers each model the visible primary agents OpenCode lists", () =>
+    Effect.gen(function* () {
+      const agent = (id: string, mode: string, hidden = false) =>
+        `{"id":"${id}","name":"${id}","request":{"settings":{},"headers":{},"body":{}},"mode":"${mode}","hidden":${hidden},"permissions":[]}`;
+      const models = yield* readCatalog({
+        "/api/model": MODELS_BODY,
+        "/api/provider": PROVIDERS_BODY,
+        "/api/agent": `{"location":{"directory":"/project"},"data":[${[
+          agent("build", "primary"),
+          agent("plan", "primary"),
+          agent("general", "subagent"),
+          agent("title", "primary", true),
+          agent("reviewer", "all"),
+        ].join(",")}]}`,
+      });
+
+      assert.deepStrictEqual(
+        models.map((model) => model.agents),
+        [
+          ["build", "plan", "reviewer"],
+          ["build", "plan", "reviewer"],
+        ],
+      );
+    }),
+  );
+
   // regression: #30251 a busy cold OpenCode 2 holds each model read past 5 seconds, then 503s
   it.effect("lists models once OpenCode 2 finishes activating its plugins", () =>
     Effect.gen(function* () {
