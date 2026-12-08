@@ -73,6 +73,7 @@ import {
   groupByProvider,
   type ModelOption,
   optionDescriptors,
+  withDefaultAgent,
   withOption,
 } from "./modelOptions.ts";
 import { ProviderIcon } from "./ProviderIcon.tsx";
@@ -155,7 +156,7 @@ export function useThreadPicks(ref: ThreadRef | null) {
     config,
     projectId,
     options,
-    selection,
+    selection: withDefaultAgent(config, selection),
     current,
     runtimeMode:
       settings.runtimeMode ??

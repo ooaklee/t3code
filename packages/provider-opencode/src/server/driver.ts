@@ -40,7 +40,7 @@ import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
 import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
 import { readOpenCodeGoUsageLimits } from "./usageLimits.ts";
-import { loadOpenCode2Catalog, loadOpenCode2DirectoryCatalog } from "./openCode2Catalog.ts";
+import { makeOpenCode2CatalogLoader } from "./openCode2Catalog.ts";
 import {
   checkOpenCodeProviderStatus,
   followOpenCode2Scans,
@@ -410,6 +410,7 @@ export const OpenCodeDriver: ProviderDriver<
       ),
     });
     const catalogWatch = yield* makeOpenCode2CatalogWatch(processEnv);
+    const catalogLoader = makeOpenCode2CatalogLoader();
     // An external server may not have the host's cwd; without a location it uses its own default.
     const machineDirectory = (connection: OpenCode2Server.OpenCode2Connection) =>
       connection.external ? undefined : host.paths.cwd;
@@ -417,7 +418,7 @@ export const OpenCodeDriver: ProviderDriver<
       catalogWatch.follow(
         connection.url,
         connection.events,
-        loadOpenCode2DirectoryCatalog(connection.client, machineDirectory(connection)),
+        catalogLoader.loadDirectory(connection.client, machineDirectory(connection)),
       );
     // Locations whose scan T3 saw end on the current server; a scan is announced only once.
     let scans = { url: "", scanned: new Set<string>() };
@@ -486,7 +487,7 @@ export const OpenCodeDriver: ProviderDriver<
     const loadOpenCode2Models = yield* makeOpenCode2ModelLoader(
       openCode2Server.withConnection((connection) =>
         followMachineCatalog(connection).pipe(
-          Effect.andThen(loadOpenCode2Catalog(connection.client, machineDirectory(connection))),
+          Effect.andThen(catalogLoader.load(connection.client, machineDirectory(connection))),
         ),
       ),
       processEnv,
@@ -863,7 +864,7 @@ export const OpenCodeDriver: ProviderDriver<
                       // A project's opencode.jsonc can define its own providers.
                       openCode2Server
                         .withConnection(({ client, events, url }) => {
-                          const read = loadOpenCode2DirectoryCatalog(client, cwd);
+                          const read = catalogLoader.loadDirectory(client, cwd);
                           return readSettledOpenCode2Catalog(read, processEnv).pipe(
                             Effect.tap((settled) =>
                               catalogWatch.follow(url, events, read, {

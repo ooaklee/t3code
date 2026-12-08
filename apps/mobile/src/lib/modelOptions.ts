@@ -20,6 +20,7 @@ import {
 } from "@t3tools/contracts";
 import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
+  withImplicitAgentDefault,
   getProviderOptionDescriptors,
 } from "@t3tools/shared/model";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
@@ -156,15 +157,13 @@ function normalizeSelectionOptions(
   if (!capabilities) {
     return selection;
   }
-  if (!selection.options?.length) {
-    return { instanceId: selection.instanceId, model: selection.model };
-  }
+  const selections = withImplicitAgentDefault(capabilities, selection.options);
   const options = buildExplicitProviderOptionSelectionsFromDescriptors(
     getProviderOptionDescriptors({
       caps: capabilities,
-      selections: selection.options,
+      selections,
     }),
-    selection.options,
+    selections,
   );
   return options
     ? { ...selection, options }

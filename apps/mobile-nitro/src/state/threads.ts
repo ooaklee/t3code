@@ -29,6 +29,7 @@ import {
 } from "@t3tools/contracts";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { withDefaultAgent } from "../features/modelPicker/modelOptions.ts";
 import { Atom } from "effect/reactivity";
 
 import { createForegroundReturnTracker } from "../connection/appStateWakeups.ts";
@@ -258,8 +259,14 @@ export function sendMessage(
   if (thread === null) return Promise.resolve(null);
   const settings = appAtomRegistry.get(composerSettingsAtom(input));
   const pick = settings.modelSelection;
+  const selected = withDefaultAgent(
+    appAtomRegistry.get(serverEnvironment.configValueAtom(input.environmentId)),
+    pick ?? thread.projection.thread.modelSelection,
+  );
   const modelSelection =
-    pick && !modelSelectionsEqual(pick, thread.projection.thread.modelSelection) ? pick : undefined;
+    selected && !modelSelectionsEqual(selected, thread.projection.thread.modelSelection)
+      ? selected
+      : undefined;
   const running = thread.projection.runs.some((run) => BUSY_THREAD_STATUSES.has(run.status));
   // Queued, since steering a running turn with a compaction is rejected.
   const dispatchMode = input.compactFirst

@@ -7,7 +7,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { describe } from "vite-plus/test";
 
-import { loadOpenCode2Catalog } from "./openCode2Catalog.ts";
+import { makeOpenCode2CatalogLoader } from "./openCode2Catalog.ts";
 import { makeOpenCode2ModelLoader } from "./status.ts";
 import * as OpenCode2Client from "./v2/OpenCode2Client.ts";
 
@@ -51,6 +51,8 @@ const layerServerReplying = (
 const readCatalog = (
   bodies: Readonly<Record<string, Reply | Effect.Effect<Reply>>>,
   hanging: ReadonlyArray<string> = [],
+  loader = makeOpenCode2CatalogLoader(),
+  location: { directory?: string; strict?: boolean } = { directory: "/project" },
 ) =>
   Effect.gen(function* () {
     const opencode = yield* OpenCode2Client.OpenCode2Client;
@@ -58,10 +60,26 @@ const readCatalog = (
       baseUrl: "http://127.0.0.1:4096",
       password: "secret",
     });
-    return yield* loadOpenCode2Catalog(client, "/project");
+    return yield* (location.strict ? loader.loadDirectory : loader.load)(
+      client,
+      location.directory,
+    );
   }).pipe(
     Effect.provide(OpenCode2Client.layer.pipe(Layer.provide(layerServerReplying(bodies, hanging)))),
   );
+
+const agentList = (ids: ReadonlyArray<string>) =>
+  JSON.stringify({
+    location: { directory: "/project" },
+    data: ids.map((id) => ({
+      id,
+      name: id,
+      mode: "primary",
+      hidden: false,
+      request: { settings: {}, headers: {}, body: {} },
+      permissions: [],
+    })),
+  });
 
 describe("loadOpenCode2Catalog", () => {
   it.effect("names the provider each listed model came from", () =>
@@ -77,6 +95,91 @@ describe("loadOpenCode2Catalog", () => {
           ["opencode-go/step-5-preview-free", "OpenCode Go"],
           ["opencode/step-5-preview-free", "OpenCode Zen"],
         ],
+      );
+    }),
+  );
+
+  it.effect("offers each model the visible primary agents OpenCode lists", () =>
+    Effect.gen(function* () {
+      const agent = (id: string, mode: string, hidden = false) =>
+        `{"id":"${id}","name":"${id}","request":{"settings":{},"headers":{},"body":{}},"mode":"${mode}","hidden":${hidden},"permissions":[]}`;
+      const models = yield* readCatalog({
+        "/api/model": MODELS_BODY,
+        "/api/provider": PROVIDERS_BODY,
+        "/api/agent": `{"location":{"directory":"/project"},"data":[${[
+          agent("build", "primary"),
+          agent("plan", "primary"),
+          agent("general", "subagent"),
+          agent("title", "primary", true),
+          agent("reviewer", "all"),
+        ].join(",")}]}`,
+      });
+
+      assert.deepStrictEqual(
+        models.map((model) => model.agents),
+        [
+          ["build", "plan", "reviewer"],
+          ["build", "plan", "reviewer"],
+        ],
+      );
+    }),
+  );
+
+  it.effect(
+    "retains agents across failed refreshes and reconnects, but accepts an empty list",
+    () =>
+      Effect.gen(function* () {
+        const loader = makeOpenCode2CatalogLoader();
+        let agents: Reply = {
+          status: 404,
+          body: '{"_tag":"NotFoundError","message":"unavailable"}',
+        };
+        const unavailable = agents;
+        const bodies = {
+          "/api/model": MODELS_BODY,
+          "/api/provider": PROVIDERS_BODY,
+          "/api/agent": Effect.sync(() => agents),
+        };
+        const load = (strict = false) =>
+          readCatalog(bodies, [], loader, { directory: "/project", strict });
+        assert.isUndefined((yield* load())[0]?.agents);
+        agents = agentList(["build", "reviewer"]);
+        assert.deepStrictEqual((yield* load())[0]?.agents, ["build", "reviewer"]);
+        agents = unavailable;
+        assert.deepStrictEqual((yield* load(true))[0]?.agents, ["build", "reviewer"]);
+        assert.deepStrictEqual((yield* load())[0]?.agents, ["build", "reviewer"]);
+        agents = agentList([]);
+        assert.deepStrictEqual((yield* load(true))[0]?.agents, []);
+        agents = unavailable;
+        assert.deepStrictEqual((yield* load())[0]?.agents, []);
+        agents = agentList(["replacement"]);
+        assert.deepStrictEqual((yield* load())[0]?.agents, ["replacement"]);
+      }),
+  );
+
+  it.effect("never borrows retained agents from another directory or provider instance", () =>
+    Effect.gen(function* () {
+      const first = makeOpenCode2CatalogLoader();
+      const second = makeOpenCode2CatalogLoader();
+      const bodies: Record<string, Reply> = {
+        "/api/model": MODELS_BODY,
+        "/api/provider": PROVIDERS_BODY,
+        "/api/agent": agentList(["machine"]),
+      };
+      yield* readCatalog(bodies, [], first, {});
+      bodies["/api/agent"] = agentList(["workspace"]);
+      yield* readCatalog(bodies, [], first, { directory: "/workspace", strict: true });
+      delete bodies["/api/agent"];
+      assert.deepStrictEqual((yield* readCatalog(bodies, [], first, {}))[0]?.agents, ["machine"]);
+      assert.deepStrictEqual(
+        (yield* readCatalog(bodies, [], first, { directory: "/workspace" }))[0]?.agents,
+        ["workspace"],
+      );
+      assert.isUndefined(
+        (yield* readCatalog(bodies, [], first, { directory: "/other" }))[0]?.agents,
+      );
+      assert.isUndefined(
+        (yield* readCatalog(bodies, [], second, { directory: "/workspace" }))[0]?.agents,
       );
     }),
   );

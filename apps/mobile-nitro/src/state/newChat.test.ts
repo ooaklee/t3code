@@ -9,7 +9,6 @@ const { enqueueNewChat } = vi.hoisted(() => ({
 }));
 
 vi.mock("../platform/native.ts", () => ({ randomUUID: () => "thread" }));
-vi.mock("../features/modelPicker/modelOptions.ts", () => ({}));
 vi.mock("../features/notifications/pushRegistration.ts", () => ({
   armLiveActivityForLocalWork: () => {},
 }));
