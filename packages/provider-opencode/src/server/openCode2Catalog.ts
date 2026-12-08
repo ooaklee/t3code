@@ -16,7 +16,6 @@ const listProviders = (client: OpenCodeClient, directory: string | undefined) =>
     Effect.map((list) => list.data),
   );
 
-// Optional like provider names: without them models fall back to OpenCode's built-in agents.
 const listPrimaryAgents = (client: OpenCodeClient, directory: string | undefined) =>
   client.agent.list(locationOf(directory)).pipe(
     Effect.timeout(PROVIDER_NAME_TIMEOUT),
@@ -25,20 +24,20 @@ const listPrimaryAgents = (client: OpenCodeClient, directory: string | undefined
         .filter((agent) => !agent.hidden && agent.mode !== "subagent")
         .map((agent): string => agent.id),
     ),
-    Effect.orElseSucceed(() => undefined),
   );
 
 const readCatalog = <E>(
   client: OpenCodeClient,
   directory: string | undefined,
   providers: Effect.Effect<ReadonlyArray<{ readonly id: string; readonly name: string }>, E>,
+  agents: Effect.Effect<ReadonlyArray<string> | undefined>,
 ): Effect.Effect<ReadonlyArray<OpenCode2Model>, OpenCodeRuntime.OpenCodeRuntimeError> =>
   Effect.all(
     {
       // Callers bound the read: a busy host can hold it past OpenCode's own activation wait.
       models: client.model.list(locationOf(directory)).pipe(Effect.map((list) => list.data)),
       providers,
-      agents: listPrimaryAgents(client, directory),
+      agents,
     },
     { concurrency: "unbounded" },
   ).pipe(
@@ -71,17 +70,41 @@ const readCatalog = <E>(
     ),
   );
 
-/** Provider names are optional decoration; bound their read so models cannot stall. */
-export const loadOpenCode2Catalog = (client: OpenCodeClient, directory: string | undefined) =>
-  readCatalog(
-    client,
-    directory,
-    listProviders(client, directory).pipe(Effect.orElseSucceed(() => [])),
-  );
-
-/** Missing provider names would relabel every model, so a read nothing settles needs them. */
-export const loadOpenCode2DirectoryCatalog = Effect.fn(
-  "OpenCodeRuntime.loadOpenCode2DirectoryCatalog",
-)((client: OpenCodeClient, directory: string | undefined) =>
-  readCatalog(client, directory, listProviders(client, directory)),
-);
+/** One loader per provider instance; a managed server reconnect must not erase known agents. */
+export const makeOpenCode2CatalogLoader = () => {
+  const lastAgents = new Map<string | undefined, ReadonlyArray<string>>();
+  const agentsFor = (client: OpenCodeClient, directory: string | undefined) =>
+    listPrimaryAgents(client, directory).pipe(
+      Effect.tap((agents) =>
+        Effect.sync(() => {
+          lastAgents.delete(directory);
+          lastAgents.set(directory, agents);
+          // Match the watched-directory budget, plus the external server's default location.
+          for (const oldest of lastAgents.keys()) {
+            if (lastAgents.size <= 17) break;
+            lastAgents.delete(oldest);
+          }
+        }),
+      ),
+      Effect.orElseSucceed(() => lastAgents.get(directory)),
+    );
+  return {
+    load: (client: OpenCodeClient, directory: string | undefined) =>
+      readCatalog(
+        client,
+        directory,
+        listProviders(client, directory).pipe(Effect.orElseSucceed(() => [])),
+        agentsFor(client, directory),
+      ),
+    // Missing provider names would relabel models, so settled directory reads still require them.
+    loadDirectory: Effect.fn("OpenCodeRuntime.loadOpenCode2DirectoryCatalog")(
+      (client: OpenCodeClient, directory: string | undefined) =>
+        readCatalog(
+          client,
+          directory,
+          listProviders(client, directory),
+          agentsFor(client, directory),
+        ),
+    ),
+  };
+};
