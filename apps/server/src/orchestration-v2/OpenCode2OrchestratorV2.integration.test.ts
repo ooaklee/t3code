@@ -435,7 +435,7 @@ describe("OpenCode 2 through the orchestrator", () => {
         ],
         commands: [
           thread.create,
-          thread.message("plan"),
+          thread.message("plan", { ...bigPickle, options: [{ id: "agent", value: "reviewer" }] }),
           {
             type: "thread.interaction-mode.set",
             commandId: thread.command("default"),

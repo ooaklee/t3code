@@ -144,6 +144,21 @@ export function withImplicitFastModeDefault(
   return [...(modelOptions ?? []), { id: "fastMode", value: false }];
 }
 
+/** An agent shown as selected must run even when the user has not clicked its default. */
+export function withImplicitAgentDefault(
+  caps: ModelCapabilities,
+  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+): ReadonlyArray<ProviderOptionSelection> | undefined {
+  if (selections?.some((selection) => selection.id === "agent")) return selections;
+  const agent = caps.optionDescriptors?.find(
+    (descriptor) => descriptor.id === "agent" && descriptor.type === "select",
+  );
+  const value = getProviderOptionCurrentValue(agent);
+  return typeof value === "string"
+    ? [...(selections ?? []), { id: "agent", value }]
+    : (selections ?? undefined);
+}
+
 function resolveDescriptorChoiceValue(
   descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>,
   raw: string | null | undefined,

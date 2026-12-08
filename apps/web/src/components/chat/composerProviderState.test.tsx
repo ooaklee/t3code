@@ -76,6 +76,20 @@ describe("getComposerProviderState", () => {
     });
   });
 
+  it("dispatches the displayed agent default without selecting a reasoning override", () => {
+    const state = getComposerProviderState({
+      provider: ProviderDriverKind.make("opencode"),
+      model: MODEL,
+      models: modelWith([
+        selectDescriptor("variant", [{ id: "high", label: "High", isDefault: true }]),
+        selectDescriptor("agent", [{ id: "reviewer", label: "Reviewer", isDefault: true }]),
+      ]),
+      modelOptions: undefined,
+    });
+
+    expect(state.modelOptionsForDispatch).toEqual(selections(["agent", "reviewer"]));
+  });
+
   it("preserves selections that match defaults so deepMerge can overwrite prior state", () => {
     const state = getComposerProviderState({
       provider: PROVIDER,

@@ -45,4 +45,35 @@ describe("getProviderModelCapabilities", () => {
       aliasCapabilities,
     );
   });
+  it("clears a filtered Plan selection without choosing the first remaining agent", () => {
+    const models = [
+      model({
+        slug: "synthetic-model",
+        capabilities: {
+          optionDescriptors: [
+            {
+              id: "agent",
+              label: "Agent",
+              type: "select",
+              currentValue: "plan",
+              options: [
+                { id: "plan", label: "Plan", isDefault: true },
+                { id: "reviewer", label: "Reviewer" },
+              ],
+            },
+          ],
+        },
+      }),
+    ];
+    expect(
+      getProviderModelCapabilities(models, "synthetic-model", PROVIDER).optionDescriptors,
+    ).toEqual([
+      {
+        id: "agent",
+        label: "Agent",
+        type: "select",
+        options: [{ id: "reviewer", label: "Reviewer" }],
+      },
+    ]);
+  });
 });

@@ -11,7 +11,7 @@ import {
   type RuntimeMode,
   type ServerConfig,
 } from "@t3tools/contracts";
-import { getProviderOptionDescriptors } from "@t3tools/shared/model";
+import { getProviderOptionDescriptors, withImplicitAgentDefault } from "@t3tools/shared/model";
 
 export type ModelOption = {
   readonly key: string;
@@ -42,6 +42,18 @@ function findSelectedModel(provider: Provider | undefined, model: string) {
     provider?.models.find((candidate) => candidate.slug === model) ??
     provider?.models.find((candidate) => candidate.aliases?.includes(model))
   );
+}
+
+export function withDefaultAgent(
+  config: ServerConfig | null,
+  selection: ModelSelection | null,
+): ModelSelection | null {
+  if (!selection) return selection;
+  const provider = config?.providers.find((entry) => entry.instanceId === selection.instanceId);
+  const caps = findSelectedModel(provider, selection.model)?.capabilities;
+  if (!caps) return selection;
+  const options = withImplicitAgentDefault(caps, selection.options);
+  return options === selection.options ? selection : { ...selection, options };
 }
 
 /**
